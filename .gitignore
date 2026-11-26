@@ -11,8 +11,6 @@ server/node_modules/
 .pnp.js
 
 # Environment Variables & Secrets
-.env
-.env.local
 .env.development.local
 .env.test.local
 .env.production.local
@@ -58,7 +56,6 @@ coverage/
 .DS_Store
 Thumbs.db
 .idea/
-.vscode/
 *.suo
 *.ntvs*
 *.njsproj
@@ -75,3 +72,4 @@ scratch/
 brain/
 branch_structure.json
 *.bat
+config.bat
