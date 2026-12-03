@@ -53,6 +53,6 @@
     "baseline-browser-mapping": "^2.11.34",
     "postcss-selector-parser": "^7.1.7",
     "sharp": "^0.35.5",
-    "minimatch": "^11.0.3"
+    "minimatch": "^11.0.10"
   }
 }
