@@ -148,7 +148,8 @@ function start(THREE, RoundedBoxGeometry, host, bubble, calm) {
   scene.add(dust);
 
   // Visible world size at z = 0
-  const view = { w: 1, h: 2 * CAMERA_Z * Math.tan((FOV * Math.PI) / 360) };
+  // `compact` = phone-sized viewport: smaller robot that keeps closer to the edges
+  const view = { w: 1, h: 2 * CAMERA_Z * Math.tan((FOV * Math.PI) / 360), compact: false, scale: 0.62, edge: 1 };
   const resize = () => {
     const w = window.innerWidth;
     const h = window.innerHeight;
@@ -156,6 +157,10 @@ function start(THREE, RoundedBoxGeometry, host, bubble, calm) {
     camera.aspect = w / h;
     camera.updateProjectionMatrix();
     view.w = view.h * camera.aspect;
+    view.compact = view.w < 6.5;
+    view.scale = view.compact ? 0.4 : 0.62;
+    view.edge = view.compact ? 0.55 : 1; // how close to the screen edge it may go
+    root.scale.setScalar(view.scale);
   };
   resize();
 
@@ -194,6 +199,11 @@ function start(THREE, RoundedBoxGeometry, host, bubble, calm) {
 
   // A resting spot away from the middle of the screen, where the content is
   const wander = () => {
+    if (view.compact) {
+      // Narrow screens are all content: rest against the left or right edge
+      const x = (Math.random() < 0.5 ? -1 : 1) * (view.w / 2 - view.edge);
+      return s.target.set(x, (Math.random() * 2 - 1) * (view.h / 2 - 1.3), 0);
+    }
     for (let i = 0; i < 8; i++) {
       const x = (Math.random() * 2 - 1) * (view.w / 2 - 1.2);
       const y = (Math.random() * 2 - 1) * (view.h / 2 - 1.2);
@@ -204,8 +214,10 @@ function start(THREE, RoundedBoxGeometry, host, bubble, calm) {
   wander();
 
   const onMove = (e) => {
-    const x = (e.clientX / window.innerWidth) * 2 - 1;
-    const y = -((e.clientY / window.innerHeight) * 2) + 1;
+    const point = e.touches ? e.touches[0] : e;
+    if (!point) return;
+    const x = (point.clientX / window.innerWidth) * 2 - 1;
+    const y = -((point.clientY / window.innerHeight) * 2) + 1;
     const now = performance.now();
     const rx = s.pos.x / (view.w / 2);
     const ry = s.pos.y / (view.h / 2);
@@ -247,7 +259,7 @@ function start(THREE, RoundedBoxGeometry, host, bubble, calm) {
         setMood("sleepy");
         say("zzz…");
         s.sayUntil = Infinity;
-        s.target.set(-hw + 1.1, -hh + 1, 0);
+        s.target.set(-hw + view.edge + 0.1, -hh + 1, 0);
       } else if (idle < IDLE_SLEEP_MS && s.mood === "sleepy") {
         setMood("normal");
         say(null);
@@ -265,7 +277,7 @@ function start(THREE, RoundedBoxGeometry, host, bubble, calm) {
       s.sayUntil = t + 0.9;
       away.set(s.pos.x - px, s.pos.y - py, 0).normalize().multiplyScalar(2.4);
       s.target.copy(s.pos).add(away);
-      s.target.x = clamp(s.target.x, -hw + 1, hw - 1);
+      s.target.x = clamp(s.target.x, -hw + view.edge, hw - view.edge);
       s.target.y = clamp(s.target.y, -hh + 1.1, hh - 1.1);
     }
     if (s.mood === "startled" && t > s.startledUntil) setMood("normal");
@@ -274,8 +286,13 @@ function start(THREE, RoundedBoxGeometry, host, bubble, calm) {
     const following = s.pointer.t > 0 && now - s.pointer.t < FOLLOW_WINDOW_MS;
     if (s.mood === "normal") {
       if (following) {
-        if (Math.abs(px) > 1.6) s.side = px > 0 ? -1 : 1; // stay on the side nearer the centre
-        s.target.set(clamp(px + 1.7 * s.side, -hw + 0.9, hw - 0.9), clamp(py + 0.55, -hh + 1, hh - 1), 0);
+        const gap = view.compact ? 0.95 : 1.7;
+        if (Math.abs(px) > (view.compact ? 0.4 : 1.6)) s.side = px > 0 ? -1 : 1; // stay on the side nearer the centre
+        s.target.set(
+          clamp(px + gap * s.side, -hw + view.edge - 0.1, hw - view.edge + 0.1),
+          clamp(py + 0.55, -hh + 1, hh - 1),
+          0,
+        );
         s.retargetAt = t + 4;
       } else if (!calm && (t > s.retargetAt || s.pos.distanceTo(s.target) < 0.25)) {
         wander();
@@ -338,8 +355,9 @@ function start(THREE, RoundedBoxGeometry, host, bubble, calm) {
       }
     }
     if (s.said) {
-      anchor.set(s.pos.x + 0.75 * 0.62, s.pos.y + 1.15 * 0.62, 0).project(camera);
-      const bx = (anchor.x * 0.5 + 0.5) * window.innerWidth;
+      anchor.set(s.pos.x + 0.75 * view.scale, s.pos.y + 1.15 * view.scale, 0).project(camera);
+      // Keep the bubble on screen when the robot hugs an edge
+      const bx = clamp((anchor.x * 0.5 + 0.5) * window.innerWidth, 44, window.innerWidth - 44);
       const by = (-anchor.y * 0.5 + 0.5) * window.innerHeight;
       bubble.style.transform = `translate3d(${bx.toFixed(1)}px, ${by.toFixed(1)}px, 0) translate(-50%, -50%)`;
     }
@@ -365,6 +383,9 @@ function start(THREE, RoundedBoxGeometry, host, bubble, calm) {
   themeWatch.observe(document.documentElement, { attributes: true, attributeFilter: ["data-bk-theme"] });
 
   window.addEventListener("mousemove", onMove, { passive: true });
+  window.addEventListener("touchstart", onMove, { passive: true });
+  window.addEventListener("touchmove", onMove, { passive: true });
+  window.addEventListener("scroll", onActivity, { passive: true });
   window.addEventListener("wheel", onActivity, { passive: true });
   window.addEventListener("keydown", onActivity);
   window.addEventListener("click", onActivity);
@@ -376,6 +397,9 @@ function start(THREE, RoundedBoxGeometry, host, bubble, calm) {
     cancelAnimationFrame(raf);
     themeWatch.disconnect();
     window.removeEventListener("mousemove", onMove);
+    window.removeEventListener("touchstart", onMove);
+    window.removeEventListener("touchmove", onMove);
+    window.removeEventListener("scroll", onActivity);
     window.removeEventListener("wheel", onActivity);
     window.removeEventListener("keydown", onActivity);
     window.removeEventListener("click", onActivity);
@@ -390,9 +414,10 @@ function start(THREE, RoundedBoxGeometry, host, bubble, calm) {
 }
 
 /**
- * Small 3D robot that trails the pointer: it hovers beside it, looks at it, blinks,
- * jumps when the pointer rushes it and dozes off when the page is idle.
- * three.js is loaded on demand, on desktop pointers only. With reduced motion it
+ * Small 3D robot that trails the pointer (or the finger on touch screens): it hovers
+ * beside it, looks at it, blinks, jumps when the pointer rushes it and dozes off when
+ * the page is idle. On phone-sized screens it is smaller and rests along the edges.
+ * three.js is loaded on demand. With reduced motion it
  * stays but moves gently (no wandering, bobbing or startle).
  */
 export default function Mascot() {
@@ -400,7 +425,6 @@ export default function Mascot() {
   const bubble = useRef(null);
 
   useEffect(() => {
-    if (!window.matchMedia("(min-width: 768px) and (hover: hover) and (pointer: fine)").matches) return;
     const calm = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
     let cancelled = false;
     let stop = () => {};
